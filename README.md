@@ -56,10 +56,13 @@ python -B -m unittest discover -s tests -v
 ## 构建
 
 - **Windows x64**：安装 `pyinstaller>=6,<7` 后运行 `build.bat`，产物为 `dist/google-ip-verdict.exe`。使用 `build.bat --release` 同时生成版本化 EXE、ZIP 和 SHA-256 清单。
-- **macOS**：在目标架构上运行 `bash build_macos.sh`，产物为 `dist/google-ip-verdict.app`。本次只在 Windows 11 x64 上验收，macOS 提供构建脚本。
+- **macOS**：在目标架构上运行 `bash build_macos.sh`，产物为 `dist/google-ip-verdict.app`。Apple Silicon 与 Intel 包均已在对应架构的 macOS 15 runner 上解压并通过启动自检。
 
 [开发与测试](docs/development.md) · [MIT License](LICENSE)
 
 ## 下载状态
 
-当前仓库提供 v0.5.1 源码，Windows 原版 EXE 尚未上传。公开源码不包含个人收款二维码。
+- **macOS**：[v0.5.1 下载](https://github.com/liumingxinibp-gif/google-ip-verdict/releases/tag/v0.5.1-macos)。Apple Silicon 选 `arm64`，Intel 选 `x86_64`。解压后打开 `.app`；未经过 Apple 公证。
+- **Windows**：请查阅 [Releases](https://github.com/liumingxinibp-gif/google-ip-verdict/releases) 中的 Windows x64 资产。
+
+公开源码不包含个人收款二维码。
