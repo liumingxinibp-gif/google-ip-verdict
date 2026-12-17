@@ -2,6 +2,64 @@
 
 **为什么连了代理，Antigravity 还是用不了？**
 
-Google 首页的 HTTP 状态、跳转与耗时，可以帮助排查当前网络出口，但不能代替 Antigravity 客户端和账号资格检查。
+Google 首页能打开，只说明这一次请求拿到了响应。本工具把当前网络出口或各节点的 **HTTP 状态码、跳转结果和耗时**列在一张表里，帮你先分清是请求没通、发生了重定向，还是需要继续排查 Antigravity 本身。
 
-v0.5.1发布文件准备中。
+![Windows 浅色界面，离线示例](docs/demo-light.png)
+
+<details>
+<summary>查看深色界面</summary>
+
+![Windows 深色界面，离线示例](docs/demo-dark.png)
+
+</details>
+
+## 怎么用
+
+1. 只想看当前出口，点「检测出口」（F5）。通用端口模式使用本地 HTTP 代理端口，不读取节点列表。
+2. 要比较多个节点，使用本地 Clash 配置和 mihomo 内核，点「开始扫描」。按名称搜索、按判定筛选、按耗时排序，可将当前视图导出为 CSV。
+3. Windows 最小化到托盘；在托盘菜单选「打开窗口」或「退出」。窗口右上角 × 退出。
+
+本工具仅在你发起检测时访问相应服务。自动切换默认关闭，手动切换需确认。
+
+## 怎么读结果
+
+| 判定 | 检测器观察到的响应 |
+| --- | --- |
+| 可用 | 最终访问 www.google.com，返回 HTTP 200 |
+| 送中 | 请求跳转到 google.com.hk。这是便于辨认的标签，不是 IP 地理定位。 |
+| 限流 | HTTP 429 或落到验证页面 |
+| 不通 | 请求失败或超时 |
+| 其他 | 返回了其他状态码或落地地址 |
+
+可选的 Gemini 检测仅记录后端 HTTP 响应，不验证登录或模型权限。
+
+**首页响应、客户端连接、账户资格是三件事。** 如果 Antigravity 无法登录或加载，按实际报错查看 [Antigravity 应用排查](https://antigravity.google/docs/troubleshooting/)。账户类型、所在地区、套餐和额度请查 [Antigravity 官方 FAQ](https://antigravity.google/docs/faq/)，不能从本工具的「可用」或「送中」结果推断。
+
+## 从源码运行
+
+需要 Python 3.10+ 和 Tk。
+
+```console
+python -m pip install -r requirements.txt
+python run.py --demo
+python run.py
+```
+
+```console
+python run.py --version
+python run.py --smoke-test
+python -B -m unittest discover -s tests -v
+```
+
+`--demo` 使用虚构结果，`--smoke-test` 核对窗口和资源，不需要连接代理。命令行模式 `python run.py --cli [--limit N] [--api] [--port N]` 会执行实际检测并写入本地 `latest-results.json`。
+
+## 构建
+
+- **Windows x64**：安装 `pyinstaller>=6,<7` 后运行 `build.bat`，产物为 `dist/google-ip-verdict.exe`。使用 `build.bat --release` 同时生成版本化 EXE、ZIP 和 SHA-256 清单。
+- **macOS**：在目标架构上运行 `bash build_macos.sh`，产物为 `dist/google-ip-verdict.app`。本次只在 Windows 11 x64 上验收，macOS 提供构建脚本。
+
+[开发与测试](docs/development.md) · [MIT License](LICENSE)
+
+## 下载状态
+
+当前仓库提供 v0.5.1 源码，Windows 原版 EXE 尚未上传。公开源码不包含个人收款二维码。
