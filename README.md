@@ -35,7 +35,7 @@
 
 可选的 Gemini 检测仅记录后端 HTTP 响应，不验证登录或模型权限。
 
-**首页响应、客户端连接、账户资格是三件事。** 如果 Antigravity 无法登录或加载，按实际报错查看 [Antigravity 应用排查](https://antigravity.google/docs/troubleshooting/)。账户类型、所在地区、套餐和额度请查 [Antigravity 官方 FAQ](https://antigravity.google/docs/faq/)，不能从本工具的「可用」或「送中」结果推断。
+**首页响应、客户端连接、账户资格是三件事。** 如果 Antigravity 无法登录或加载，按实际报错查看 [Antigravity 应用排查](https://antigravity.google/docs/troubleshooting/)。账户类型、所在地区、套餐和额度请查 [Antigravity 官方 FAQ](https://antigravity.google/docs/faq/)
 
 ## 从源码运行
 
