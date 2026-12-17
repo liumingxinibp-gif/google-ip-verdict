@@ -17,7 +17,7 @@
 
 ## 怎么用
 
-1. 只想看当前出口，点「检测出口」（F5）。通用端口模式使用本地 HTTP 代理端口，不读取节点列表。
+1. 只想看当前出口，点「检测出口」（F5）。通用端口模式支持本地 HTTP / SOCKS5 代理。填写本机监听端口，不是远程节点的端口；此模式不读取节点列表。
 2. 要比较多个节点，使用本地 Clash 配置和 mihomo 内核，点「开始扫描」。按名称搜索、按判定筛选、按耗时排序，可将当前视图导出为 CSV。
 3. Windows 最小化到托盘；在托盘菜单选「打开窗口」或「退出」。窗口右上角 × 退出。
 
@@ -64,6 +64,6 @@ python -B -m unittest discover -s tests -v
 
 ## 下载状态
 
-- **macOS**：[v0.5.1 下载](https://github.com/liumingxinibp-gif/google-ip-verdict/releases/tag/v0.5.1-macos)。Apple Silicon 选 `arm64`，Intel 选 `x86_64`。解压后打开 `.app`；未经过 Apple 公证。
-- **Windows x64**：[下载 v0.5.1 原版 EXE](https://github.com/liumingxinibp-gif/google-ip-verdict/releases/download/v0.5.1/google-ip-verdict-v0.5.1-windows-x64.exe)。便携版，无需安装。
+- **macOS**：[v0.5.2 下载](https://github.com/liumingxinibp-gif/google-ip-verdict/releases/tag/v0.5.1-macos)。Apple Silicon 选 `arm64`，Intel 选 `x86_64`。解压后打开 `.app`；未经过 Apple 公证。
+- **Windows x64**：[下载 v0.5.2 EXE](https://github.com/liumingxinibp-gif/google-ip-verdict/releases/download/v0.5.1/google-ip-verdict-v0.5.1-windows-x64.exe)。便携版，无需安装。
 
