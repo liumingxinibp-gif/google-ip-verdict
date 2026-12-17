@@ -65,6 +65,6 @@ python -B -m unittest discover -s tests -v
 ## 下载状态
 
 - **macOS**：[v0.5.1 下载](https://github.com/liumingxinibp-gif/google-ip-verdict/releases/tag/v0.5.1-macos)。Apple Silicon 选 `arm64`，Intel 选 `x86_64`。解压后打开 `.app`；未经过 Apple 公证。
-- **Windows**：请查阅 [Releases](https://github.com/liumingxinibp-gif/google-ip-verdict/releases) 中的 Windows x64 资产。
+- **Windows x64**：[下载 v0.5.1 原版 EXE](https://github.com/liumingxinibp-gif/google-ip-verdict/releases/download/v0.5.1/google-ip-verdict-v0.5.1-windows-x64.exe)。便携版，无需安装。
 
 公开源码不包含个人收款二维码。
