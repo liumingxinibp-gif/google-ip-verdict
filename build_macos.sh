@@ -15,7 +15,7 @@ fi
 "$PY" -m pip install -r requirements.txt "pyinstaller>=6.0,<7"
 mkdir -p build/macos
 ARGS=(
-  --noconfirm --clean --onefile --windowed
+  --noconfirm --clean --onedir --windowed
   --name "google-ip-verdict"
   --osx-bundle-identifier "local.google-ip-verdict.app"
   --add-data "$PWD/assets/icon.png:assets"

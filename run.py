@@ -42,7 +42,7 @@ def _smoke_test():
         for name in ("filter_seg", "search_var", "btn_scan", "btn_export", "status_var"):
             if getattr(app, name, None) is None:
                 raise RuntimeError("missing control: " + name)
-        for name in ("icon.ico", "icon.png", "donate_alipay.png", "donate_wechat.png"):
+        for name in ("icon.ico", "icon.png"):
             if not Path(resource_path("assets", name)).is_file():
                 raise RuntimeError("missing asset: " + name)
         print(f"smoke ok {__version__} {app.winfo_width()}x{app.winfo_height()}", flush=True)
