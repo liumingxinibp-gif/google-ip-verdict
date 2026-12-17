@@ -1163,7 +1163,7 @@ class SettingsDialog(ctk.CTkToplevel):
         sec = self._section(scroll, "连接")
         for j in range(2):
             sec.grid_columnconfigure(j, weight=1, uniform="fields")
-        _label(sec, "本地代理端口", "caption", C_MUTED).grid(row=0, column=0, sticky="w")
+        _label(sec, "本地 HTTP / SOCKS5 端口", "caption", C_MUTED).grid(row=0, column=0, sticky="w")
         _label(sec, "并发进程", "caption", C_MUTED).grid(row=0, column=1, sticky="w", padx=(12, 0))
         self._entry(sec, self.port_var).grid(row=1, column=0, sticky="ew", pady=(3, 8))
         self._menu(sec, self.workers_var, ["1", "2", "4", "6"]).grid(

@@ -24,6 +24,11 @@ ARGS=(
   --exclude-module pytest --exclude-module numpy --exclude-module pandas
   --distpath dist --workpath build/macos --specpath build/macos
 )
+for name in donate_wechat.png donate_alipay.png; do
+  if [ -f "assets/$name" ]; then
+    ARGS+=(--add-data "$PWD/assets/$name:assets")
+  fi
+done
 if [ -f assets/icon.icns ]; then
   ARGS+=(--icon "$PWD/assets/icon.icns")
 fi

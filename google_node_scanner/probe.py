@@ -1,4 +1,5 @@
 """Google 送中探测：与浏览器插件一致的口径。"""
+import socket
 import time
 
 import requests
@@ -30,11 +31,43 @@ def classify(url, code):
     return "other"
 
 
-def _proxies(port):
+def _proxies(port, scheme="http"):
     if port is None or str(port).strip() in ("", "0"):
         return None
-    p = "http://127.0.0.1:%d" % int(port)
+    p = "%s://127.0.0.1:%d" % (scheme, int(port))
     return {"http": p, "https": p}
+
+
+def _accepts_socks5(port, timeout):
+    """Recognize a local SOCKS5 listener without asking it to connect anywhere."""
+    try:
+        with socket.create_connection(("127.0.0.1", int(port)), timeout) as conn:
+            conn.sendall(b"\x05\x01\x00")
+            answer = b""
+            while len(answer) < 2:
+                chunk = conn.recv(2 - len(answer))
+                if not chunk:
+                    break
+                answer += chunk
+            return answer == b"\x05\x00"
+    except OSError:
+        return False
+
+
+def _get(s, url, port, timeout, **kwargs):
+    proxies = _proxies(port)
+    started = time.monotonic()
+    try:
+        return s.get(url, proxies=proxies, timeout=timeout, **kwargs)
+    except (requests.exceptions.ConnectionError, requests.exceptions.Timeout):
+        remaining = timeout - (time.monotonic() - started)
+        # Never substitute a direct request for a configured proxy.
+        if not proxies or remaining < 0.1 or not _accepts_socks5(port, min(0.5, remaining)):
+            raise
+        remaining = timeout - (time.monotonic() - started)
+        if remaining <= 0:
+            raise
+        return s.get(url, proxies=_proxies(port, "socks5h"), timeout=remaining, **kwargs)
 
 
 def probe_google(port, timeout=12.0):
@@ -46,7 +79,7 @@ def probe_google(port, timeout=12.0):
     s.trust_env = False
     t0 = time.time()
     try:
-        r = s.get(GOOGLE_URL, proxies=_proxies(port), timeout=timeout, allow_redirects=True,
+        r = _get(s, GOOGLE_URL, port, timeout, allow_redirects=True,
                   headers={"Connection": "close", "User-Agent": UA,
                            "Accept-Language": "en-US,en;q=0.9"})
         dt = time.time() - t0
@@ -64,7 +97,7 @@ def probe_api(port, timeout=5.0):
     s = requests.Session()
     s.trust_env = False
     try:
-        r = s.get(API_URL, proxies=_proxies(port), timeout=timeout,
+        r = _get(s, API_URL, port, timeout,
                   headers={"Connection": "close", "User-Agent": UA})
         return str(r.status_code)
     except Exception:
@@ -78,7 +111,7 @@ def probe_login(port, timeout=4.0):
     s = requests.Session()
     s.trust_env = False
     try:
-        r = s.get("https://oauth2.googleapis.com/token", proxies=_proxies(port), timeout=timeout,
+        r = _get(s, "https://oauth2.googleapis.com/token", port, timeout,
                   headers={"Connection": "close", "User-Agent": UA})
         return "ok" if r.status_code < 500 else "dead"
     except Exception:

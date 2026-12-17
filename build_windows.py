@@ -76,7 +76,7 @@ def build(release: bool) -> None:
             "--exclude-module", "pytest", "--exclude-module", "numpy", "--exclude-module", "pandas",
             "--specpath", str(temp), "--workpath", str(temp / "work"), "--distpath", str(temp / "dist"),
         ]
-        for name in ASSETS:
+        for name in ASSETS + tuple(n for n in ("donate_wechat.png", "donate_alipay.png") if (ROOT / "assets" / n).is_file()):
             args.extend(["--add-data", f"{ROOT / 'assets' / name};assets"])
         args.append(str(ROOT / "run.py"))
         env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", PYINSTALLER_CONFIG_DIR=str(temp / "cache"))

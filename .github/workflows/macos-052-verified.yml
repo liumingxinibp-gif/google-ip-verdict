@@ -1,0 +1,73 @@
+name: Build tested macOS 0.5.2 patch
+on:
+  push:
+    branches: [release/macos-0.5.2]
+permissions:
+  contents: read
+jobs:
+  package:
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: macos-15, arch: arm64, machine: arm64}
+          - {runner: macos-15-intel, arch: x64, machine: x86_64}
+    runs-on: ${{ matrix.runner }}
+    env:
+      EXPECTED_ARCH: ${{ matrix.machine }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: ${{ matrix.arch }}
+      - name: Restore approved package-only images
+        env:
+          APP_QR: ${{ secrets.GIV_052_PACKAGE_QR }}
+        run: |
+          python - <<'PY'
+          import os, base64, hashlib
+          from pathlib import Path
+          expected = (
+              ('wechat', 'a912066d5010441484dc67b43e16b326f24b440cbe53ab464861386cb0acc6e1'),
+              ('alipay', 'c34b8fdd19e480bdbaa44ab95b0a5c580cdc4fe47f2f7275566598b4aed82cb4'),
+          )
+          values = os.environ['APP_QR'].strip().split(':')
+          assert len(values) == 2, 'Missing approved build inputs'
+          for (name, digest), value in zip(expected, values):
+              data = base64.b64decode(value, validate=True)
+              assert hashlib.sha256(data).hexdigest() == digest, 'Image integrity mismatch'
+              Path(f'assets/donate_{name}.png').write_bytes(data)
+          PY
+      - name: Compile, test and archive the macOS app
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = "$EXPECTED_ARCH"
+          bash build_macos.sh
+          python -B -m unittest discover -s tests -p test_proxy_transport.py -v
+          app=dist/google-ip-verdict.app
+          zip="google-ip-verdict-v0.5.2-macos-$EXPECTED_ARCH.zip"
+          mkdir -p package verify
+          ditto -c -k --sequesterRsrc --keepParent "$app" "package/$zip"
+          ditto -x -k "package/$zip" verify
+          app=verify/google-ip-verdict.app
+          exe="$app/Contents/MacOS/google-ip-verdict"
+          test "$(lipo -archs "$exe")" = "$EXPECTED_ARCH"
+          codesign --verify --deep --strict "$app"
+          for name in donate_wechat.png donate_alipay.png; do
+            image="$(find "$app" -type f -name "$name" -print -quit)"
+            test -n "$image"
+            cmp -s "$image" "assets/$name"
+          done
+          test "$("$exe" --version)" = 0.5.2
+          "$exe" --smoke-test | grep 'smoke ok 0.5.2 '
+          (cd package && shasum -a 256 "$zip" > "$zip.sha256")
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-052-${{ matrix.machine }}
+          path: package/*
+          retention-days: 2
+          if-no-files-found: error
