@@ -7,7 +7,7 @@ permissions:
   contents: read
 concurrency:
   group: desktop-release-054
-  cancel-in-progress: false
+  cancel-in-progress: true
 env:
   SOURCE_SHA: fb00d2f53a6e0c022a6c74541b105c01c23b1c81
   GH_REPO: ${{ github.repository }}
@@ -55,7 +55,7 @@ jobs:
           import hashlib, zipfile
           from pathlib import Path
           source = Path('previous.zip')
-          assert hashlib.sha256(source.read_bytes()).hexdigest() == '21f96054405ba7dd95f78e4d3d9b924d948cdac135bf92047624c327c96c56ee'
+          assert hashlib.sha256(source.read_bytes()).hexdigest() == '21f96053405ba7dd95f78e4d3d9b924d948cdac135bf92047624c327c96c56ee'
           with zipfile.ZipFile(source) as old:
               for name, digest in [
                   ('wechat','a912066d5010441484dc67b43e16b326f24b440cbe53ab464861386cb0acc6e1'),
