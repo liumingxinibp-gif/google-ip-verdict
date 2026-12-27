@@ -455,12 +455,20 @@ class LiveController:
     # ---------- public API ----------
     def current_node(self):
         p = self._get("/proxies").get("proxies", {})
-        g = p.get("GLOBAL") or {}
-        if g.get("now"):
-            return g["now"]
-        for name, info in p.items():
-            if info.get("type") == "Selector" and info.get("now"):
-                return info["now"]
+        node = (p.get("GLOBAL") or {}).get("now")
+        if not node:
+            node = next((info["now"] for info in p.values()
+                         if info.get("type") == "Selector" and info.get("now")), "")
+        # Nested selectors and URL tests can point to another group.
+        seen = set()
+        while node:
+            if node in seen:
+                return ""
+            seen.add(node)
+            child = (p.get(node) or {}).get("now")
+            if not child:
+                return node
+            node = child
         return ""
 
     def mode(self):
@@ -487,7 +495,7 @@ class LiveController:
             groups.sort(reverse=True)
             for _, name in groups[:1]:
                 try:
-                    self._put("/proxies/" + quote(name), {"name": node})
+                    self._put("/proxies/" + quote(name, safe=""), {"name": node})
                 except Exception:
                     pass
         return True

@@ -37,7 +37,7 @@ def parse_proxy_server(raw):
             entries[m.group(1).lower()] = m.group(2).strip()
         else:
             loose.append(p)
-    order = [entries.get(k) for k in ("http", "https")] + loose
+    order = [entries.get(k) for k in ("http", "https", "socks5", "socks")] + loose
     for val in order:
         if not val:
             continue
@@ -88,7 +88,8 @@ def system_proxy_port():
                 if ":" in line:
                     k, v = line.split(":", 1)
                     kv[k.strip()] = v.strip()
-            for en_key, port_key in (("HTTPEnable", "HTTPPort"), ("HTTPSEnable", "HTTPSPort")):
+            for en_key, port_key in (("HTTPEnable", "HTTPPort"), ("HTTPSEnable", "HTTPSPort"),
+                                     ("SOCKSEnable", "SOCKSPort")):
                 if kv.get(en_key) == "1" and str(kv.get(port_key, "")).isdigit():
                     p = int(kv[port_key])
                     if 1 <= p <= 65535:
@@ -170,8 +171,8 @@ def candidate_ports(cfg=None):
 
     sp, sp_src = system_proxy_port()
     add(sp, sp_src)
-    if cfg is not None and getattr(cfg, "port", None):
-        add(cfg.port, "来自 Clash 配置")
+    for port in getattr(cfg, "ports", [getattr(cfg, "port", None)]):
+        add(port, "来自 Clash 配置")
     for p in COMMON_PORTS:
         add(p, "常见代理端口")
     for p in listening_ports():

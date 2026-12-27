@@ -10,7 +10,7 @@ from tkinter import filedialog, messagebox, ttk
 import customtkinter as ctk
 
 from . import APP_NAME, __version__
-from .clash import Config, find_clash_config, find_core
+from .clash import Config, config_signature, find_clash_config, find_core
 from .controller import LiveController
 from .engine import ScanEngine
 from .probe import DIRECT_NODE, RES_LABEL, probe_api, probe_google, probe_login
@@ -169,6 +169,7 @@ class App(ctk.CTk):
         self._pending_search = None
         self._tray = None
         self._run_status = ""
+        self._config_issue = ""
         self._config_epoch = 0
         self._results_epoch = -1
         self._watch_tick = self.total = self.done_count = 0
@@ -466,51 +467,60 @@ class App(ctk.CTk):
         if self.offline:
             self.status_var.set("离线演示 · 示例数据" if self.preview
                                 else "离线测试")
-        elif not first:
+        elif not first and not self._config_issue:
             self.status_var.set("已应用设置。请重新检测当前出口。")
         elif not self._config_issue:
             self.status_var.set("就绪")
 
     def _config_signature(self):
-        if not self.config_path:
-            return None
-        try:
-            st = os.stat(self.config_path)
-            return self.config_path, st.st_mtime_ns, st.st_size
-        except OSError:
-            return None
+        manual = self.settings.get("config_path", "").strip()
+        return config_signature(manual, self.cfg.dependencies if self.cfg else ())
+
+    def _snapshot_current(self):
+        # Some clients replace contents without changing file length or mtime.
+        return (self._config_signature() == self._cfg_sig
+                and (not self.config_path or (self.cfg and self.cfg.unchanged(self.config_path))))
 
     def _reload_config(self, force=False):
         """Load local metadata without contacting a controller or probing any port."""
         if self.offline:
             return False
-        path = self.settings.get("config_path", "").strip() or find_clash_config() or ""
-        path = path if path and os.path.isfile(path) else None
-        prev_path = self.config_path
-        self.config_path = path
-        sig = self._config_signature()
+        manual = self.settings.get("config_path", "").strip()
         core = self.settings.get("core_path", "").strip() or find_core()
         core = core if core and os.path.isfile(core) else None
-        if not force and sig == self._cfg_sig and path == prev_path and core == self.core:
+        changed = core != self.core or not self._snapshot_current()
+        if not force and not changed:
             return False
         self.core = core
-        self._cfg_sig = sig
-        self._config_issue = False
+        self.config_path = manual or find_clash_config()
         self.cfg = None
-        if path:
+        self._config_issue = ""
+        if self.config_path:
             try:
-                self.cfg = Config.read(path)
+                self.cfg = Config.read(self.config_path)
+                self._config_issue = self.cfg.issue
+                if self.cfg.nodes and not core:
+                    self._config_issue = "未找到 mihomo 内核，请在设置中指定内核。"
             except Exception:
-                self.status_var.set("无法读取 Clash 配置，请检查文件内容或在设置中更换配置。")
-                self._config_issue = True
+                self._config_issue = "无法读取 Clash 配置，请检查文件或恢复自动检测。"
+        self._cfg_sig = self._config_signature()
         self.ctrl = LiveController(self.cfg, self.settings.get("controller", "").strip(),
                                    self.settings.get("controller_secret", ""))
         self._config_epoch += 1
         self._refresh_id += 1
+        if changed and (self.total or self.results):
+            self.results.clear()
+            self.order.clear()
+            self.total = self.done_count = 0
+            self._run_status = ""
+            self._update_progress()
+            self._refresh_table()
+        if self._config_issue:
+            self.status_var.set(self._config_issue)
         return True
 
     def _check_config_change(self):
-        if self.offline or self._busy() or self._config_signature() == self._cfg_sig:
+        if self.offline or self._busy() or self._cfg_sig is None or self._config_signature() == self._cfg_sig:
             return
         if self._reload_config(force=True):
             self._reset_overview()
@@ -629,7 +639,7 @@ class App(ctk.CTk):
                 if not self._closed.is_set():
                     direct["login"] = probe_login(None, timeout=4)
             self.q.put(("direct", token, direct))
-            self.q.put(("refresh_done", token, bool(port)))
+            self.q.put(("refresh_done", token, bool(port and row and row.get("status") != "dead")))
         except Exception:
             self.q.put(("refresh_done", token, None))
 
@@ -675,7 +685,7 @@ class App(ctk.CTk):
         self.port_only = not self._batch_available()
         if self.port_only:
             self._begin_scan(["当前代理出口"])
-            self.status_var.set("端口模式 · 只检测当前代理出口，不切换节点。")
+            self.status_var.set(self._config_issue or "端口模式 · 只检测当前代理出口，不切换节点。")
             threading.Thread(target=self._port_scan_thread, daemon=True,
                              args=(self._scan_id, self.api_var.get(), self._cancel)).start()
             return
@@ -721,6 +731,8 @@ class App(ctk.CTk):
             row = row or probe_google(port, timeout=12)
             if api and not cancel.is_set() and not self._closed.is_set():
                 row["api"] = probe_api(port, timeout=5)
+            if row.get("status") == "dead":
+                failed.append("probe")
             row["node"] = "当前代理出口"
             self.q.put(("result", row, scan_id))
         except Exception:
@@ -851,13 +863,16 @@ class App(ctk.CTk):
             self._run_status = "扫描完成"
             status = ("当前代理出口检测完成。" if self.port_only else
                       "扫描完成。选中节点后可复制名称或确认切换。")
+        if not self.offline and not self._stopped and self._config_issue and (self.port_only or complete):
+            status = self._config_issue + (" 仅测当前端口。" if self.port_only and complete else
+                                           " 未找到可用代理。" if self.port_only else "")
         if self.preview:
             status = "离线演示 · 示例结果" if not self._stopped else status
         self.status_var.set(status)
         self._update_controls()
         self._update_progress()
         self._refresh_table()
-        if complete and not self._stopped and not self.port_only and not self.offline:
+        if complete and not self._stopped and not self.port_only and not self.offline and not self._config_issue:
             self._maybe_autoswitch()
 
     def _update_progress(self):
@@ -992,12 +1007,12 @@ class App(ctk.CTk):
             self.status_var.set("离线演示不修改真实节点。")
         elif self.port_only or node == DIRECT_NODE:
             self.status_var.set("直连或端口检测结果不能用来切换节点。")
-        elif self._results_epoch != self._config_epoch or self._config_signature() != self._cfg_sig:
+        elif self._results_epoch != self._config_epoch or not self._snapshot_current():
             self.status_var.set("配置已更改，请重新扫描再切换节点。")
         elif messagebox.askyesno(
                 "确认切换节点", f"将 Clash 当前节点切换为「{truncate(node, 90)}」？",
                 parent=self, default=messagebox.NO):
-            if self._results_epoch == self._config_epoch and self._config_signature() == self._cfg_sig:
+            if self._results_epoch == self._config_epoch and self._snapshot_current():
                 self._request_switch(node)
             else:
                 self.status_var.set("配置已更改，本次没有切换节点。")
@@ -1006,7 +1021,7 @@ class App(ctk.CTk):
     def _maybe_autoswitch(self):
         if not self.auto_var.get() or self.offline or self._stopped or self.port_only:
             return
-        if self._config_signature() != self._cfg_sig or self._results_epoch != self._config_epoch:
+        if not self._snapshot_current() or self._results_epoch != self._config_epoch:
             self.status_var.set("配置已更改，取消自动切换。")
             return
         choices = visible_results(self.results, status="clean", sort_by="ms")
@@ -1031,7 +1046,7 @@ class App(ctk.CTk):
                 if not row or row.get("status") == "clean":
                     self.q.put(("switch_done", "当前节点可用或状态未知，保留原有代理设置。", ""))
                     return
-            if self._closed.is_set() or self._config_signature() != self._cfg_sig:
+            if self._closed.is_set() or not self._snapshot_current():
                 self.q.put(("switch_done", "配置已更改，本次没有切换节点。", ""))
                 return
             self.ctrl.switch(target)
@@ -1196,7 +1211,7 @@ class SettingsDialog(ctk.CTkToplevel):
 
     def _browse_config(self):
         p = filedialog.askopenfilename(parent=self, title="选择 Clash / mihomo 配置文件",
-                                       filetypes=[("YAML 配置文件", "*.yaml *.yml"),
+                                       filetypes=[("Clash 配置文件", "*.yaml *.yml *.json"),
                                                   ("所有文件", "*" if IS_MAC else "*.*")])
         if p:
             self.config_var.set(p)

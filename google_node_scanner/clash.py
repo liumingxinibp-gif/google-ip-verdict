@@ -1,9 +1,14 @@
 """Clash / mihomo 配置、内核与端口发现（Windows / macOS）。"""
+import json
 import os
-import re
+from pathlib import Path, PureWindowsPath
 import shutil
 import socket
 import sys
+
+import yaml
+
+from .probe import DIRECT_NODE
 
 DEFAULT_DNS = """dns:
   enable: true
@@ -80,16 +85,31 @@ def _config_candidates():
     return cands
 
 
-def find_clash_config():
-    """常见 Clash 客户端 live 配置路径，优先返回带节点列表的那个。"""
-    existing = [p for p in _config_candidates() if os.path.isfile(p)]
-    for p in existing:
+def config_signature(manual="", dependencies=()):
+    """Watch missing paths as well, including caches created after startup."""
+    paths = [manual] if manual else _config_candidates()
+    stamps = []
+    for path in [*paths, *dependencies]:
         try:
-            if Config.read(p).nodes:
-                return p
+            st = os.stat(path)
+            stamps.append((path, st.st_mtime_ns, st.st_size, st.st_ino))
+        except OSError:
+            stamps.append((path, None))
+    return tuple(stamps)
+
+
+def find_clash_config():
+    """Prefer the most recently written live subscription over stale alternatives."""
+    existing = [s for s in config_signature() if s[1] is not None]
+    existing.sort(key=lambda s: s[1], reverse=True)
+    for path, *_ in existing:
+        try:
+            data = _mapping(_read_text(path))
+            if "proxies" in data or "proxy-providers" in data:
+                return path
         except Exception:
             continue
-    return existing[0] if existing else None
+    return existing[0][0] if existing else None
 
 
 def find_core():
@@ -141,225 +161,148 @@ def detect_port(cfg=None):
     return None
 
 
+class _Loader(getattr(yaml, "CSafeLoader", yaml.SafeLoader)):
+    """Preserve textual identifiers even when YAML 1.1 infers a number or bool."""
+
+    def construct_mapping(self, node, deep=False):
+        data = super().construct_mapping(node, deep=deep)
+        for key, value in node.value:
+            if (key.value in ("name", "password", "username", "secret", "uuid", "psk")
+                    and isinstance(value, yaml.ScalarNode)):
+                data[key.value] = value.value
+        return data
+
+
+def _mapping(text):
+    text = text.lstrip("\ufeff")
+    if text.lstrip().startswith("{"):
+        try:
+            data = json.loads(text)  # Includes UTF-16 surrogate pairs in escaped JSON.
+        except json.JSONDecodeError:
+            data = yaml.load(text, Loader=_Loader)
+    else:
+        data = yaml.load(text, Loader=_Loader)
+    if not isinstance(data, dict):
+        raise ValueError("需要 Clash / mihomo 配置")
+    return data
+
+
+def _block(key, value):
+    if not value:
+        return ""
+    return yaml.safe_dump({key: value}, allow_unicode=True, sort_keys=False).rstrip()
+
+
+def _port(value):
+    if str(value).isascii() and str(value).isdigit() and len(str(value)) <= 5:
+        port = int(value)
+        if 1 <= port <= 65535:
+            return port
+    return None
+
+
+def _provider_file(base, raw):
+    # Treat subscription paths as untrusted, including Windows UNC/device paths.
+    if not base or not isinstance(raw, str) or not raw:
+        return None
+    relative = PureWindowsPath(raw)
+    if relative.anchor or ".." in relative.parts or ":" in raw or "\x00" in raw:
+        return None
+    root = Path(base).resolve()
+    path = (root / raw).resolve()
+    return path if path.is_relative_to(root) else None
+
+
+def _read_text(path):
+    raw = Path(path).read_bytes()
+    return raw.decode("utf-16" if raw.startswith((b"\xff\xfe", b"\xfe\xff")) else "utf-8-sig")
+
+
 class Config:
-    """从 Clash / mihomo YAML 中提取扫描所需的最小信息（不依赖 PyYAML）。"""
+    """One local snapshot shared by node discovery and the isolated core."""
 
-    def __init__(self, text):
+    def __init__(self, text, base=None):
+        data = _mapping(text)
         self.text = text
-        self.lines = text.splitlines()
-        self.port = (self._int(r"^mixed-port:\s*['\"]?(\d+)")
-                     or self._int(r"^port:\s*['\"]?(\d+)")
-                     or self._int(r"^socks-port:\s*['\"]?(\d+)"))
-        self.mode = self._str(r"^mode:\s*(\S+)") or "rule"
-        self.controller = self._str(r"^external-controller:\s*(.+?)\s*$") or ""
-        if self.controller in ("''", '""'):
-            self.controller = ""
-        self.secret = self._str(r"^secret:\s*(.+?)\s*$") or ""
-        self.dns = self._block("dns")
-        self.hosts = self._block("hosts")
-        self.proxies = self._block("proxies")
-        self.nodes = self._nodes()
+        ports = [_port(data.get(k)) for k in ("mixed-port", "port", "socks-port")]
+        self.ports = list(dict.fromkeys(p for p in ports if p))
+        self.port = self.ports[0] if self.ports else None
+        self.mode = str(data.get("mode") or "rule")
+        self.controller = str(data.get("external-controller") or "")
+        self.secret = str(data.get("secret") or "")
+        dns = data.get("dns")
+        if isinstance(dns, dict):
+            dns = dict(dns)
+            dns.pop("listen", None)  # Don't compete with the running client's DNS server.
+        self.dns = _block("dns", dns)
+        self.hosts = _block("hosts", data.get("hosts"))
+        self.dependencies = {}
+        self.issue = ""
+        rows = data.get("proxies") or []
+        if not isinstance(rows, list):
+            raise ValueError("proxies 应为列表")
+        rows = list(rows)
+        providers = data.get("proxy-providers") or {}
+        if not isinstance(providers, dict):
+            raise ValueError("proxy-providers 应为映射")
+        for provider in providers.values():
+            try:
+                rows.extend(self._provider_rows(provider, base))
+            except (OSError, RuntimeError, ValueError, yaml.YAMLError):
+                self.issue = "节点提供器缺少缓存或格式不支持，请更新缓存或导出含 proxies 的配置。"
 
-    def _int(self, pat):
-        m = re.search(pat, self.text, re.M)
-        return int(m.group(1)) if m else None
-
-    def _str(self, pat):
-        m = re.search(pat, self.text, re.M)
-        if not m:
-            return None
-        return m.group(1).strip().strip("'\"")
-
-    def _block(self, key):
-        s = None
-        for i, line in enumerate(self.lines):
-            if re.match(rf"^{key}:", line):
-                s = i
-                break
-        if s is None:
-            return ""
-        e = len(self.lines)
-        for i in range(s + 1, len(self.lines)):
-            if re.match(r"^[A-Za-z0-9_-]+:", self.lines[i]):
-                e = i
-                break
-        return "\n".join(self.lines[s:e])
-
-    def _nodes(self):
-        names = []
-        for item in self._proxy_items():
-            n = self._item_name(item)
-            if not n:
+        selected = {}
+        for row in rows:
+            if not isinstance(row, dict):
                 continue
-            if any(w in n for w in INFO_WORDS):
+            name = row.get("name")
+            if (not isinstance(name, str) or not name.strip() or "\x00" in name
+                    or name in (DIRECT_NODE, "DIRECT", "REJECT", "GLOBAL")
+                    or str(row.get("type", "")).lower() in ("direct", "reject")
+                    or any(word in name for word in INFO_WORDS)):
                 continue
-            names.append(n)
-        seen = set()
-        out = []
-        for n in names:
-            if n not in seen:
-                seen.add(n)
-                out.append(n)
-        return out
+            selected.setdefault(name, row)
+        self.nodes = list(selected)
+        self.proxies = _block("proxies", list(selected.values()))
+        if not self.nodes and not self.issue:
+            self.issue = "配置没有可扫描节点，请导出含 proxies 的 Clash 配置。"
 
-    def _proxy_items(self):
-        """把 proxies 列表切成单条节点文本，兼容键顺序任意（如 NCloud 的 cipher 在前、name 在后）。"""
-        if not self.proxies:
-            return []
-        raw_lines = self.proxies.splitlines()
-        head = raw_lines[0]
-        after = head.split(":", 1)[1].strip() if ":" in head else ""
-        if after.startswith("["):
-            flow = after + "\n" + "\n".join(raw_lines[1:])
-            body = flow.strip()
-            if body.startswith("["):
-                body = body[1:]
-            if body.rstrip().endswith("]"):
-                body = body.rstrip()[:-1]
-            return self._split_flow(body)
-        lines = raw_lines[1:]
-        indents = []
-        for line in lines:
-            m = re.match(r"^(\s*)-\s", line)
-            if m:
-                indents.append(len(m.group(1)))
-        if not indents:
-            return []
-        base = min(indents)
-        items = []
-        cur = None
-        for line in lines:
-            m = re.match(r"^(\s*)-\s*(.*)$", line)
-            if m and len(m.group(1)) == base:
-                if cur is not None:
-                    items.append("\n".join(cur))
-                cur = ["  " + m.group(2)]
-            elif cur is not None:
-                cur.append(line)
-        if cur is not None:
-            items.append("\n".join(cur))
-        return [x for x in items if x.strip()]
+    def _provider_rows(self, provider, base):
+        if not isinstance(provider, dict) or any(provider.get(k) for k in (
+                "filter", "exclude-filter", "exclude-type")):
+            raise ValueError
+        if provider.get("type") == "inline":
+            rows = provider.get("payload")
+        else:
+            path = _provider_file(base, provider.get("path"))
+            if path is None:
+                raise ValueError
+            self.dependencies[path] = None
+            if not path.is_file():
+                raise ValueError
+            text = _read_text(path)
+            self.dependencies[path] = text
+            rows = _mapping(text).get("proxies")
+        if not isinstance(rows, list):
+            raise ValueError
+        override = provider.get("override") or {}
+        if not isinstance(override, dict) or set(override) - {"additional-prefix", "additional-suffix"}:
+            raise ValueError
+        prefix = str(override.get("additional-prefix") or "")
+        suffix = str(override.get("additional-suffix") or "")
+        return [dict(row, name=prefix + row["name"] + suffix) for row in rows
+                if isinstance(row, dict) and isinstance(row.get("name"), str)]
 
-    @staticmethod
-    def _split_flow(body):
-        """按顶层逗号切分 YAML flow 列表/映射里的单条节点（忽略引号与括号内的逗号）。"""
-        out = []
-        cur = []
-        depth = 0
-        quote = ""
-        i = 0
-        while i < len(body):
-            c = body[i]
-            if quote:
-                cur.append(c)
-                if c == "\\" and quote == '"' and i + 1 < len(body):
-                    cur.append(body[i + 1])
-                    i += 2
-                    continue
-                if c == quote:
-                    if quote == "'" and i + 1 < len(body) and body[i + 1] == "'":
-                        cur.append(body[i + 1])
-                        i += 2
-                        continue
-                    quote = ""
-                i += 1
-                continue
-            if c in "'\"":
-                quote = c
-                cur.append(c)
-            elif c in "[{(":
-                depth += 1
-                cur.append(c)
-            elif c in "]})":
-                depth -= 1
-                cur.append(c)
-            elif c == "," and depth == 0:
-                out.append("".join(cur))
-                cur = []
-            else:
-                cur.append(c)
-            i += 1
-        if "".join(cur).strip():
-            out.append("".join(cur))
-        return [x.strip() for x in out if x.strip()]
-
-    @staticmethod
-    def _scalar(raw):
-        """取一个 YAML 标量值：去引号、去行尾注释，支持单/双引号转义。"""
-        raw = raw.strip()
-        if not raw:
-            return ""
-        if raw[0] == '"':
-            out = []
-            i = 1
-            while i < len(raw):
-                c = raw[i]
-                if c == "\\" and i + 1 < len(raw):
-                    nxt = raw[i + 1]
-                    out.append({"n": "\n", "t": "\t", "r": "\r", '"': '"', "\\": "\\", "/": "/"}.get(nxt, nxt))
-                    i += 2
-                    continue
-                if c == '"':
-                    break
-                out.append(c)
-                i += 1
-            return "".join(out)
-        if raw[0] == "'":
-            out = []
-            i = 1
-            while i < len(raw):
-                c = raw[i]
-                if c == "'":
-                    if i + 1 < len(raw) and raw[i + 1] == "'":
-                        out.append("'")
-                        i += 2
-                        continue
-                    break
-                out.append(c)
-                i += 1
-            return "".join(out)
-        m = re.search(r"\s+#", raw)
-        if m:
-            raw = raw[:m.start()]
-        return raw.strip()
-
-    @classmethod
-    def _item_name(cls, item):
-        text = item.strip()
-        if text.startswith("{"):
-            m = re.search(r"(?:^|[{,])\s*(?:\"name\"|'name'|name)\s*:\s*", text)
-            if not m:
-                return ""
-            rest = text[m.end():]
-            if rest[:1] in ("'", '"'):
-                q = rest[0]
-                i = 1
-                while i < len(rest):
-                    if rest[i] == "\\" and q == '"' and i + 1 < len(rest):
-                        i += 2
-                        continue
-                    if rest[i] == q:
-                        if q == "'" and i + 1 < len(rest) and rest[i + 1] == "'":
-                            i += 2
-                            continue
-                        i += 1
-                        break
-                    i += 1
-                return cls._scalar(rest[:i])
-            m2 = re.search(r"[,}]", rest)
-            return cls._scalar(rest[:m2.start()] if m2 else rest)
-        best = None
-        for m in re.finditer(r"^[ \t]*(?:-\s+)?(?:\"name\"|'name'|name)\s*:\s*(.*)$", item, re.M):
-            indent = len(m.group(0)) - len(m.group(0).lstrip(" \t"))
-            if best is None or indent < best[0]:
-                best = (indent, m.group(1))
-        if best is None:
-            return ""
-        return cls._scalar(best[1])
+    def unchanged(self, path):
+        try:
+            return (self.text == _read_text(path)
+                    and all((text == _read_text(p) if p.is_file() else text is None)
+                            for p, text in self.dependencies.items()))
+        except (OSError, ValueError):
+            return False
 
     @classmethod
     def read(cls, path):
         if not path or not os.path.isfile(path):
-            raise FileNotFoundError(path or "config path empty")
-        with open(path, encoding="utf-8") as f:
-            return cls(f.read())
+            raise FileNotFoundError("配置不存在")
+        return cls(_read_text(path), Path(path).parent)

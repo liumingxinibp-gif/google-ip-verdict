@@ -94,10 +94,11 @@ class Sidecar:
             return False
         _SIDECARS.append(self.proc)
         self.sess = requests.Session()
+        self.sess.trust_env = False
         self.sess.headers.update({"Authorization": "Bearer " + self.secret})
         for _ in range(80):
             if self.proc.poll() is not None:
-                self.error = "内核退出: " + self._tail_log()
+                self.error = "临时内核退出，请检查节点协议和内核版本。"
                 return False
             try:
                 if self.sess.get(self.base + "/version", timeout=0.6).status_code == 200:
@@ -105,18 +106,8 @@ class Sidecar:
             except Exception:
                 pass
             time.sleep(0.2)
-        self.error = "内核启动超时 " + self._tail_log()
+        self.error = "临时内核启动超时，请检查内核和 DNS 设置。"
         return False
-
-    def _tail_log(self):
-        try:
-            if self._log_f:
-                self._log_f.flush()
-            with open(self.log_path, encoding="utf-8", errors="replace") as f:
-                lines = [x.strip() for x in f.read().splitlines() if x.strip()]
-            return " | ".join(lines[-2:])[:200]
-        except Exception:
-            return ""
 
     def select(self, node):
         r = self.sess.put(self.base + "/proxies/GLOBAL", json={"name": node}, timeout=4)

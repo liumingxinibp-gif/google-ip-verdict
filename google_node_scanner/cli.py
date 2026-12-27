@@ -37,7 +37,7 @@ def _port_only(argv, port, out):
                                 res["node"], res.get("api", "")), flush=True)
     _write_results(out, port, "", [res])
     print("saved:", out)
-    return 0
+    return 1 if res.get("status") == "dead" else 0
 
 
 def cli_main(argv):
@@ -51,19 +51,22 @@ def cli_main(argv):
         try:
             port_arg = int(argv[argv.index("--port") + 1])
             if not 1 <= port_arg <= 65535:
-                port_arg = None
-        except Exception:
-            port_arg = None
+                raise ValueError
+        except (ValueError, IndexError):
+            print("请指定有效的本地代理端口（1–65535）。")
+            return 1
     path = (settings.get("config_path") or "").strip() or find_clash_config()
     cfg = None
-    if path and os.path.isfile(path):
+    if path:
         try:
             cfg = Config.read(path)
         except Exception:
-            cfg = None
+            print("无法读取 Clash 配置，请检查配置文件。")
             path = ""
+    if cfg and cfg.issue:
+        print(cfg.issue)
     sp = str(settings.get("port") or "").strip()
-    port = port_arg or (int(sp) if sp.isdigit() else (cfg.port if cfg and cfg.port else None))
+    port = port_arg or (int(sp) if sp.isascii() and sp.isdigit() and len(sp) <= 5 and 0 < int(sp) <= 65535 else None)
     core = (settings.get("core_path") or "").strip() or find_core()
     out = os.path.join(_out_base(), "latest-results.json")
 
@@ -77,7 +80,7 @@ def cli_main(argv):
         return _port_only(argv, port, out)
 
     if not port:
-        port = quick_port(cfg)[0] or 7897
+        port = (cfg.port if cfg else None) or quick_port(cfg)[0] or 7897
     print("config:", path)
     print("port=%s mode=%s nodes=%d core=%s" % (port, cfg.mode, len(cfg.nodes), core))
     nodes = cfg.nodes
@@ -112,4 +115,4 @@ def cli_main(argv):
         if r["status"] in ("clean", "cn"):
             print(r["status"], r["node"], r.get("ms"), r.get("api", ""))
     print("saved:", out)
-    return 0
+    return 1 if errs else 0
