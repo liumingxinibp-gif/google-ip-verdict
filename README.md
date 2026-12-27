@@ -6,15 +6,17 @@
 
 这里的 **CN 是根据 Google 网页响应推断的标签**，不是 Google 官方给出的 IP 分类，也不代表 Antigravity 的账号或地区资格。
 
-## 下载 v0.5.3
+## 下载
 
 | 系统 | 下载 | 使用方式 |
 | --- | --- | --- |
-| Windows x64 | [便携 EXE](https://github.com/liumingxinibp-gif/google-ip-verdict/releases/download/v0.5.3/google-ip-verdict-v0.5.3-windows-x64.exe) · [ZIP](https://github.com/liumingxinibp-gif/google-ip-verdict/releases/download/v0.5.3/google-ip-verdict-v0.5.3-windows-x64.zip) | 直接运行 EXE，或解压 ZIP 后运行 |
-| macOS · Apple 芯片 | [arm64 ZIP](https://github.com/liumingxinibp-gif/google-ip-verdict/releases/download/v0.5.3/google-ip-verdict-v0.5.3-macos-arm64.zip) | 解压后打开 .app |
-| macOS · Intel | [x86_64 ZIP](https://github.com/liumingxinibp-gif/google-ip-verdict/releases/download/v0.5.3/google-ip-verdict-v0.5.3-macos-x86_64.zip) | 解压后打开 .app |
+| Windows x64 · v0.5.4 | [便携 EXE](https://github.com/liumingxinibp-gif/google-ip-verdict/releases/download/v0.5.4/google-ip-verdict-v0.5.4-windows-x64.exe) · [ZIP](https://github.com/liumingxinibp-gif/google-ip-verdict/releases/download/v0.5.4/google-ip-verdict-v0.5.4-windows-x64.zip) | 直接运行 EXE，或解压 ZIP 后运行 |
+| macOS · Apple 芯片 | [v0.5.3 arm64 ZIP](https://github.com/liumingxinibp-gif/google-ip-verdict/releases/download/v0.5.3/google-ip-verdict-v0.5.3-macos-arm64.zip) | 暂未提供 v0.5.4 原生包 |
+| macOS · Intel · v0.5.4 | [x86_64 ZIP](https://github.com/liumingxinibp-gif/google-ip-verdict/releases/download/v0.5.4/google-ip-verdict-v0.5.4-macos-x86_64.zip) | 解压后打开 .app |
 
-[发布说明](https://github.com/liumingxinibp-gif/google-ip-verdict/releases/tag/v0.5.3) · [SHA-256 校验清单](https://github.com/liumingxinibp-gif/google-ip-verdict/releases/download/v0.5.3/SHA256SUMS.txt)
+[v0.5.4 发布说明](https://github.com/liumingxinibp-gif/google-ip-verdict/releases/tag/v0.5.4) · [v0.5.4 SHA-256 校验清单](https://github.com/liumingxinibp-gif/google-ip-verdict/releases/download/v0.5.4/SHA256SUMS.txt)
+
+[v0.5.3 校验清单](https://github.com/liumingxinibp-gif/google-ip-verdict/releases/download/v0.5.3/SHA256SUMS.txt)
 
 三个版本都保留「支持作者」入口。macOS 版未使用 Apple Developer ID 签名或公证。
 
@@ -91,7 +93,9 @@ python -B -m unittest discover -s tests -v
 
 [开发与测试](docs/development.md) · [MIT License](LICENSE)
 
-## 历史下载（v0.5.2）
+## 历史下载
+
+- [v0.5.3 Windows 和 macOS](https://github.com/liumingxinibp-gif/google-ip-verdict/releases/tag/v0.5.3)
 
 - **macOS**：[v0.5.2 下载](https://github.com/liumingxinibp-gif/google-ip-verdict/releases/tag/v0.5.1-macos)。Apple Silicon 选 `arm64`，Intel 选 `x86_64`。解压后打开 `.app`；未经过 Apple 公证。
 - **Windows x64**：[下载 v0.5.2 EXE](https://github.com/liumingxinibp-gif/google-ip-verdict/releases/download/v0.5.1/google-ip-verdict-v0.5.1-windows-x64.exe)。便携版，无需安装。
