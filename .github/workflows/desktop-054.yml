@@ -1,0 +1,160 @@
+name: Verify and publish desktop v0.5.4
+on:
+  push:
+    branches: [release/desktop-0.5.4]
+    paths: [.github/workflows/desktop-054.yml]
+permissions:
+  contents: read
+concurrency:
+  group: desktop-release-054
+  cancel-in-progress: false
+env:
+  SOURCE_SHA: fb00d2f53a6e0c022a6c74541b105c01c23b1c81
+  GH_REPO: ${{ github.repository }}
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: windows-latest, arch: x64, platform: windows-x64}
+          - {runner: macos-15, arch: arm64, platform: macos-arm64}
+          - {runner: macos-15-intel, arch: x64, platform: macos-x86_64}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    env:
+      PLATFORM: ${{ matrix.platform }}
+      PYTHONUTF8: '1'
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: ${{ matrix.arch }}
+      - name: Verify source and run offline tests
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          python -m pip install -r requirements.txt "pyinstaller>=6,<7" "trustme>=1.2,<2"
+          python -c "import trustme"
+          test "$(python run.py --version | tr -d '\r')" = 0.5.4
+          python -B -m unittest discover -s tests -v
+      - name: Read only the two approved images from the verified prior release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release download v0.5.1-macos --pattern google-ip-verdict-v0.5.1-macos-arm64.zip -O previous.zip
+          python - <<'PY'
+          import hashlib, zipfile
+          from pathlib import Path
+          source = Path('previous.zip')
+          assert hashlib.sha256(source.read_bytes()).hexdigest() == '21f96054405ba7dd95f78e4d3d9b924d948cdac135bf92047624c327c96c56ee'
+          with zipfile.ZipFile(source) as old:
+              for name, digest in [
+                  ('wechat','a912066d5010441484dc67b43e16b326f24b440cbe53ab464861386cb0acc6e1'),
+                  ('alipay','c34b8fdd19e480bdbaa44ab95b0a5c580cdc4fe47f2f7275566598b4aed82cb4'),
+              ]:
+                  asset = f'donate_{name}.png'
+                  data = next(b for n in old.namelist() if n.endswith('/'+asset)
+                              and hashlib.sha256(b := old.read(n)).hexdigest() == digest)
+                  Path('assets',asset).write_bytes(data)
+          PY
+          mkdir package verify
+      - name: Verify Windows binary, embedded images and extracted ZIP
+        if: runner.os == 'Windows'
+        run: |
+          set -euo pipefail
+          python -B build_windows.py --release
+          python - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          from PyInstaller.archive.readers import CArchiveReader
+          from build_windows import verify
+          import shutil
+          exe = Path('dist/google-ip-verdict-v0.5.4-windows-x64.exe')
+          archive = exe.with_suffix('.zip')
+          with ZipFile(archive) as z:
+              assert z.testzip() is None
+              extracted = Path(z.extract(exe.name, 'verify')).resolve()
+          assert extracted.read_bytes() == exe.read_bytes()
+          verify(extracted)
+          reader = CArchiveReader(str(extracted))
+          for name in ['donate_wechat.png','donate_alipay.png']:
+              key = next(k for k in reader.toc if k.replace(chr(92),'/') == 'assets/'+name)
+              assert reader.extract(key) == Path('assets',name).read_bytes()
+          for f in [exe, archive]:
+              shutil.copy2(f, 'package')
+          PY
+      - name: Verify macOS binary, embedded images and extracted ZIP
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = "${PLATFORM#macos-}"
+          bash build_macos.sh
+          zip="package/google-ip-verdict-v0.5.4-$PLATFORM.zip"
+          ditto -c -k --sequesterRsrc --keepParent dist/google-ip-verdict.app "$zip"
+          ditto -x -k "$zip" verify
+          app=verify/google-ip-verdict.app
+          exe="$app/Contents/MacOS/google-ip-verdict"
+          test "$(lipo -archs "$exe")" = "${PLATFORM#macos-}"
+          codesign --verify --deep --strict "$app"
+          for name in donate_wechat.png donate_alipay.png; do
+            image="$(find "$app" -type f -name "$name" -print -quit)"
+            test -n "$image"
+            cmp -s "$image" "assets/$name"
+          done
+          test "$("$exe" --version)" = 0.5.4
+          "$exe" --smoke-test | grep 'smoke ok 0.5.4 '
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ matrix.platform }}
+          path: package/*
+          if-no-files-found: error
+          retention-days: 3
+  publish:
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: desktop-*
+          path: package
+          merge-multiple: true
+      - name: Publish only a complete verified set
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd package
+          files=(google-ip-verdict-v0.5.4-{windows-x64.exe,windows-x64.zip,macos-arm64.zip,macos-x86_64.zip})
+          sha256sum "${files[@]}" > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+          for n in {1..30}; do
+            head=$(gh api "repos/$GH_REPO/commits/main" --jq .sha)
+            if [ "$head" = "$SOURCE_SHA" ]; then break; fi
+            test "$head" = "0f32ea9ff5b04ebe4c11d01a9b45d20916ccdd65"
+            sleep 10
+          done
+          test "$head" = "$SOURCE_SHA"
+          gh release create v0.5.4 "${files[@]}" SHA256SUMS.txt --target "$SOURCE_SHA" --latest \
+            --title 'Google IP 判定检测器 v0.5.4 · Windows / macOS' \
+            --notes '改进 Google HTTPS 探测，使用明确的 TLS 客户端配置并保持证书链和主机名校验。分别提示 TLS 连接意外中断、证书校验失败、代理连接失败和超时。只有 HTTP CONNECT 未收到有效协议响应且本机 SOCKS5 握手成功时才切换协议。保留「支持作者」入口。
+
+          Windows x64 可直接下载 EXE 或解压 ZIP。Apple 芯片请选择 macos-arm64，Intel Mac 请选择 macos-x86_64，解压后打开 .app。macOS 版未使用 Apple Developer ID 签名或公证。
+
+          三个平台均通过离线自动化测试和打包后的启动自检。可使用 SHA256SUMS.txt 校验下载。网页跳转仅作网络诊断参考，不能证明官方地理标签或账号资格。'
+          mkdir ../download
+          gh release download v0.5.4 -D ../download
+          cd ../download
+          cmp SHA256SUMS.txt ../package/SHA256SUMS.txt
+          sha256sum -c ../package/SHA256SUMS.txt
