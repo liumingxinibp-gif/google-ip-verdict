@@ -12,103 +12,19 @@ env:
   SOURCE_SHA: fb00d2f53a6e0c022a6c74541b105c01c23b1c81
   GH_REPO: ${{ github.repository }}
 jobs:
-  package:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - {runner: macos-26, arch: arm64, platform: macos-arm64}
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 20
-    env:
-      PLATFORM: ${{ matrix.platform }}
-      PYTHONUTF8: '1'
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ env.SOURCE_SHA }}
-          persist-credentials: false
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-          architecture: ${{ matrix.arch }}
-      - name: Verify source and run offline tests
-        run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
-          python -m pip install -r requirements.txt "pyinstaller>=6,<7" "trustme>=1.2,<2"
-          python -c "import trustme"
-          test "$(python run.py --version | tr -d '\r')" = 0.5.4
-          python -B -m unittest discover -s tests -v
-      - name: Read only the two approved images from the verified prior release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          gh release download v0.5.1-macos --pattern google-ip-verdict-v0.5.1-macos-arm64.zip -O previous.zip
-          python - <<'PY'
-          import hashlib, zipfile
-          from pathlib import Path
-          source = Path('previous.zip')
-          assert hashlib.sha256(source.read_bytes()).hexdigest() == '21f96053405ba7dd95f78e4d3d9b924d948cdac135bf92047624c327c96c56ee'
-          with zipfile.ZipFile(source) as old:
-              for name, digest in [
-                  ('wechat','a912066d5010441484dc67b43e16b326f24b440cbe53ab464861386cb0acc6e1'),
-                  ('alipay','c34b8fdd19e480bdbaa44ab95b0a5c580cdc4fe47f2f7275566598b4aed82cb4'),
-              ]:
-                  asset = f'donate_{name}.png'
-                  data = next(b for n in old.namelist() if n.endswith('/'+asset)
-                              and hashlib.sha256(b := old.read(n)).hexdigest() == digest)
-                  Path('assets',asset).write_bytes(data)
-          PY
-          mkdir package verify
-      - name: Verify macOS binary, embedded images and extracted ZIP
-        if: runner.os == 'macOS'
-        run: |
-          set -euo pipefail
-          test "$(uname -m)" = "${PLATFORM#macos-}"
-          bash build_macos.sh
-          zip="package/google-ip-verdict-v0.5.4-$PLATFORM.zip"
-          ditto -c -k --sequesterRsrc --keepParent dist/google-ip-verdict.app "$zip"
-          ditto -x -k "$zip" verify
-          app=verify/google-ip-verdict.app
-          exe="$app/Contents/MacOS/google-ip-verdict"
-          test "$(lipo -archs "$exe")" = "${PLATFORM#macos-}"
-          codesign --verify --deep --strict "$app"
-          for name in donate_wechat.png donate_alipay.png; do
-            image="$(find "$app" -type f -name "$name" -print -quit)"
-            test -n "$image"
-            cmp -s "$image" "assets/$name"
-          done
-          test "$("$exe" --version)" = 0.5.4
-          "$exe" --smoke-test | grep 'smoke ok 0.5.4 '
-      - uses: actions/upload-artifact@v4
-        with:
-          name: desktop-${{ matrix.platform }}
-          path: package/*
-          if-no-files-found: error
-          retention-days: 3
   publish:
-    needs: package
     runs-on: ubuntu-latest
     permissions:
       contents: write
       actions: read
     timeout-minutes: 10
     steps:
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: desktop-*
-          path: package
-          merge-multiple: true
       - name: Verify and reuse Windows and Intel packages from the same source run
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          mkdir package
           # GitHub Actions run 52132382633 built the same SOURCE_SHA on both platforms.
           gh api "repos/$GH_REPO/actions/artifacts/17985785508/zip" > desktop-windows-x64.zip
           echo '5cfab27478fabd44fe5cf434de1f3607294b47705d6917e16a18d8563164ef01  desktop-windows-x64.zip' | sha256sum -c -
@@ -117,13 +33,13 @@ jobs:
           echo 'd0868e798fff0c4c5f012954ca49138a69e0886098d835feecb3cfbe1a086ebd  desktop-macos-x86_64.zip' | sha256sum -c -
           unzip -n desktop-macos-x86_64.zip -d package
           echo '52862f76364348c1c5eff29e657ae27f13290b99d3dd72a23dc8db842304ae2e  package/google-ip-verdict-v0.5.4-windows-x64.exe' | sha256sum -c -
-      - name: Publish only a complete verified set
+      - name: Publish the two completed platforms and verify all downloads
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           cd package
-          files=(google-ip-verdict-v0.5.4-{windows-x64.exe,windows-x64.zip,macos-arm64.zip,macos-x86_64.zip})
+          files=(google-ip-verdict-v0.5.4-{windows-x64.exe,windows-x64.zip,macos-x86_64.zip})
           sha256sum "${files[@]}" > SHA256SUMS.txt
           sha256sum -c SHA256SUMS.txt
           for n in {1..30}; do
@@ -134,12 +50,12 @@ jobs:
           done
           test "$head" = "$SOURCE_SHA"
           gh release create v0.5.4 "${files[@]}" SHA256SUMS.txt --target "$SOURCE_SHA" --latest \
-            --title 'Google IP 判定检测器 v0.5.4 · Windows / macOS' \
+            --title 'Google IP 判定检测器 v0.5.4 · Windows x64 / Intel Mac' \
             --notes '改进 Google HTTPS 探测，使用明确的 TLS 客户端配置并保持证书链和主机名校验。分别提示 TLS 连接意外中断、证书校验失败、代理连接失败和超时。只有 HTTP CONNECT 未收到有效协议响应且本机 SOCKS5 握手成功时才切换协议。保留「支持作者」入口。
 
-          Windows x64 可直接下载 EXE 或解压 ZIP。Apple 芯片请选择 macos-arm64，Intel Mac 请选择 macos-x86_64，解压后打开 .app。macOS 版未使用 Apple Developer ID 签名或公证。
+          Windows x64 可直接下载 EXE 或解压 ZIP。Intel Mac 请选择 macos-x86_64，解压后打开 .app。macOS 版未使用 Apple Developer ID 签名或公证。
 
-          三个平台均通过离线自动化测试和打包后的启动自检。可使用 SHA256SUMS.txt 校验下载。网页跳转仅作网络诊断参考，不能证明官方地理标签或账号资格。'
+          Windows x64 与 Intel Mac 均通过 63 项离线测试和打包后的启动自检。Apple 芯片版因原生构建机未分配，暂未提供 v0.5.4，仍可使用 v0.5.3 的原生包。可使用 SHA256SUMS.txt 校验下载。网页跳转仅作网络诊断参考，不能证明官方地理标签或账号资格。'
           mkdir ../download
           gh release download v0.5.4 -D ../download
           cd ../download
