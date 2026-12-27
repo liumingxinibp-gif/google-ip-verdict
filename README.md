@@ -6,6 +6,18 @@
 
 这里的 **CN 是根据 Google 网页响应推断的标签**，不是 Google 官方给出的 IP 分类，也不代表 Antigravity 的账号或地区资格。
 
+## 下载 v0.5.3
+
+| 系统 | 下载 | 使用方式 |
+| --- | --- | --- |
+| Windows x64 | [便携 EXE](https://github.com/liumingxinibp-gif/google-ip-verdict/releases/download/v0.5.3/google-ip-verdict-v0.5.3-windows-x64.exe) · [ZIP](https://github.com/liumingxinibp-gif/google-ip-verdict/releases/download/v0.5.3/google-ip-verdict-v0.5.3-windows-x64.zip) | 直接运行 EXE，或解压 ZIP 后运行 |
+| macOS · Apple 芯片 | [arm64 ZIP](https://github.com/liumingxinibp-gif/google-ip-verdict/releases/download/v0.5.3/google-ip-verdict-v0.5.3-macos-arm64.zip) | 解压后打开 .app |
+| macOS · Intel | [x86_64 ZIP](https://github.com/liumingxinibp-gif/google-ip-verdict/releases/download/v0.5.3/google-ip-verdict-v0.5.3-macos-x86_64.zip) | 解压后打开 .app |
+
+[发布说明](https://github.com/liumingxinibp-gif/google-ip-verdict/releases/tag/v0.5.3) · [SHA-256 校验清单](https://github.com/liumingxinibp-gif/google-ip-verdict/releases/download/v0.5.3/SHA256SUMS.txt)
+
+三个版本都保留「支持作者」入口。macOS 版未使用 Apple Developer ID 签名或公证。
+
 ![Windows 浅色界面，离线示例](docs/demo-light.png)
 
 <details>
@@ -25,7 +37,7 @@
 
 ## 切换订阅后如何重新识别
 
-源码 v0.5.3（尚未发布安装包）会在扫描、检测出口和切换节点前检查配置。先在客户端应用新订阅，再点「重新扫描」。自动模式优先选最近写入、含 `proxies` 或 `proxy-providers` 的常见本地配置。若同时运行多个客户端，或曾手动指定旧文件，请在设置里选择正在使用的配置，或恢复自动检测。
+v0.5.3会在扫描、检测出口和切换节点前检查配置。先在客户端应用新订阅，再点「重新扫描」。自动模式优先选最近写入、含 `proxies` 或 `proxy-providers` 的常见本地配置。若同时运行多个客户端，或曾手动指定旧文件，请在设置里选择正在使用的配置，或恢复自动检测。
 
 - 支持 Clash / mihomo 的 YAML 和同结构 JSON，含 UTF-8 BOM、带 BOM 的 UTF-16、转义字符和嵌套选择组。切换后会清除旧结果。
 - 支持内联 `payload` 和配置目录内的相对路径 YAML / JSON 提供器缓存，可附加名称前后缀。不会下载订阅。缺少缓存、有额外筛选或其他覆盖规则时会提示，请在客户端更新缓存或导出含 `proxies` 的完整配置。原始分享链接、Base64 订阅和其他客户端专用格式需先由客户端转换。
@@ -70,7 +82,7 @@ python -B -m unittest discover -s tests -v
 
 [开发与测试](docs/development.md) · [MIT License](LICENSE)
 
-## 下载状态
+## 历史下载（v0.5.2）
 
 - **macOS**：[v0.5.2 下载](https://github.com/liumingxinibp-gif/google-ip-verdict/releases/tag/v0.5.1-macos)。Apple Silicon 选 `arm64`，Intel 选 `x86_64`。解压后打开 `.app`；未经过 Apple 公证。
 - **Windows x64**：[下载 v0.5.2 EXE](https://github.com/liumingxinibp-gif/google-ip-verdict/releases/download/v0.5.1/google-ip-verdict-v0.5.1-windows-x64.exe)。便携版，无需安装。
