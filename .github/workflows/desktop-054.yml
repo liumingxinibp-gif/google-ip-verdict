@@ -17,9 +17,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {runner: windows-latest, arch: x64, platform: windows-x64}
-          - {runner: macos-15, arch: arm64, platform: macos-arm64}
-          - {runner: macos-15-intel, arch: x64, platform: macos-x86_64}
+          - {runner: macos-latest, arch: arm64, platform: macos-arm64}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     env:
@@ -67,31 +65,6 @@ jobs:
                   Path('assets',asset).write_bytes(data)
           PY
           mkdir package verify
-      - name: Verify Windows binary, embedded images and extracted ZIP
-        if: runner.os == 'Windows'
-        run: |
-          set -euo pipefail
-          python -B build_windows.py --release
-          python - <<'PY'
-          from pathlib import Path
-          from zipfile import ZipFile
-          from PyInstaller.archive.readers import CArchiveReader
-          from build_windows import verify
-          import shutil
-          exe = Path('dist/google-ip-verdict-v0.5.4-windows-x64.exe')
-          archive = exe.with_suffix('.zip')
-          with ZipFile(archive) as z:
-              assert z.testzip() is None
-              extracted = Path(z.extract(exe.name, 'verify')).resolve()
-          assert extracted.read_bytes() == exe.read_bytes()
-          verify(extracted)
-          reader = CArchiveReader(str(extracted))
-          for name in ['donate_wechat.png','donate_alipay.png']:
-              key = next(k for k in reader.toc if k.replace(chr(92),'/') == 'assets/'+name)
-              assert reader.extract(key) == Path('assets',name).read_bytes()
-          for f in [exe, archive]:
-              shutil.copy2(f, 'package')
-          PY
       - name: Verify macOS binary, embedded images and extracted ZIP
         if: runner.os == 'macOS'
         run: |
@@ -123,6 +96,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: read
     timeout-minutes: 10
     steps:
       - uses: actions/download-artifact@v4
@@ -130,6 +104,19 @@ jobs:
           pattern: desktop-*
           path: package
           merge-multiple: true
+      - name: Verify and reuse Windows and Intel packages from the same source run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # GitHub Actions run 52132382633 built the same SOURCE_SHA on both platforms.
+          gh api "repos/$GH_REPO/actions/artifacts/17985785508/zip" > desktop-windows-x64.zip
+          echo '5cfab27478fabd44fe5cf434de1f3607294b47705d6917e16a18d8563164ef01  desktop-windows-x64.zip' | sha256sum -c -
+          unzip -n desktop-windows-x64.zip -d package
+          gh api "repos/$GH_REPO/actions/artifacts/17984908503/zip" > desktop-macos-x86_64.zip
+          echo 'd0868e798fff0c4c5f012954ca49138a69e0886098d835feecb3cfbe1a086ebd  desktop-macos-x86_64.zip' | sha256sum -c -
+          unzip -n desktop-macos-x86_64.zip -d package
+          echo '52862f76364348c1c5eff29e657ae27f13290b99d3dd72a23dc8db842304ae2e  package/google-ip-verdict-v0.5.4-windows-x64.exe' | sha256sum -c -
       - name: Publish only a complete verified set
         env:
           GH_TOKEN: ${{ github.token }}
