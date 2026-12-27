@@ -1,4 +1,6 @@
-requests[socks]>=2.31
+requests[socks]>=2.32.3,<3
+certifi
+urllib3>=2,<3
 customtkinter>=5.2
 Pillow>=10.0
 PyYAML>=6.0.2,<7

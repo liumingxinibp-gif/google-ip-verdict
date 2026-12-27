@@ -13,7 +13,7 @@ from . import APP_NAME, __version__
 from .clash import Config, config_signature, find_clash_config, find_core
 from .controller import LiveController
 from .engine import ScanEngine
-from .probe import DIRECT_NODE, RES_LABEL, probe_api, probe_google, probe_login
+from .probe import DIRECT_NODE, ERROR_LABELS, RES_LABEL, probe_api, probe_google, probe_login
 from .proxy_port import find_working_port
 from .settings import DEFAULT_SETTINGS, load_settings, save_settings
 
@@ -86,15 +86,9 @@ def result_detail(row):
         return "HTTP 429  ·  请求受限" if code == "429" else "需要验证码"
     if state == "dead":
         err = str(row.get("err") or "")
-        if "Timeout" in err:
-            return "连接超时"
         if "切换失败" in err:
             return "临时节点切换失败"
-        if err == "ProxyError":
-            return "代理连接失败"
-        if err == "SSLError":
-            return "TLS 验证失败"
-        return "连接失败"
+        return ERROR_LABELS.get(err, "连接失败")
     return f"HTTP {code}  ·  未识别响应" if code else "未识别响应"
 
 
@@ -639,7 +633,8 @@ class App(ctk.CTk):
                 if not self._closed.is_set():
                     direct["login"] = probe_login(None, timeout=4)
             self.q.put(("direct", token, direct))
-            self.q.put(("refresh_done", token, bool(port and row and row.get("status") != "dead")))
+            self.q.put(("refresh_done", token, bool(port and row and row.get("status") != "dead"),
+                        result_detail(row) if row and row.get("status") == "dead" else ""))
         except Exception:
             self.q.put(("refresh_done", token, None))
 
@@ -659,7 +654,7 @@ class App(ctk.CTk):
                              text_color=STATUS_FG.get(state, C_MUTED))
         self.cur_ms.configure(text=_latency(row))
         api = row.get("api")
-        self.cur_sub.configure(text=("Gemini " + (_code(api) or "无响应")) if api else result_detail(row))
+        self.cur_sub.configure(text=("Gemini " + (_code(api) or "无响应")) if api and state != "dead" else result_detail(row))
 
     def _render_direct(self, row):
         st = row.get("status", "other")
@@ -725,11 +720,11 @@ class App(ctk.CTk):
             if cancel.is_set() or self._closed.is_set():
                 return
             self.q.put(("scan_port", scan_id, port, source))
-            if not port:
+            if not port and not row:
                 failed.append("port")
                 return
             row = row or probe_google(port, timeout=12)
-            if api and not cancel.is_set() and not self._closed.is_set():
+            if port and api and not cancel.is_set() and not self._closed.is_set():
                 row["api"] = probe_api(port, timeout=5)
             if row.get("status") == "dead":
                 failed.append("probe")
@@ -845,6 +840,8 @@ class App(ctk.CTk):
                 self.status_var.set("出口检测未完成，请检查代理设置。")
             elif msg[2]:
                 self.status_var.set("出口检测完成。")
+            elif len(msg) > 3 and msg[3]:
+                self.status_var.set("代理出口检测失败 · " + msg[3])
             else:
                 self.status_var.set("没有识别到可用的本地代理，请检查代理软件或填写端口。")
 
@@ -866,6 +863,8 @@ class App(ctk.CTk):
         if not self.offline and not self._stopped and self._config_issue and (self.port_only or complete):
             status = self._config_issue + (" 仅测当前端口。" if self.port_only and complete else
                                            " 未找到可用代理。" if self.port_only else "")
+        if self.port_only and not self._stopped and not complete and self.results:
+            status = "代理出口检测失败 · " + result_detail(next(iter(self.results.values())))
         if self.preview:
             status = "离线演示 · 示例结果" if not self._stopped else status
         self.status_var.set(status)

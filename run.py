@@ -18,6 +18,13 @@ def _smoke_test():
     sys.addaudithook(prevent_network)
     from google_node_scanner import __version__
     from google_node_scanner.ui import App, resource_path
+    from google_node_scanner.probe import _ca_context
+    import ssl
+
+    context = _ca_context()
+    if (not context.check_hostname or context.verify_mode != ssl.CERT_REQUIRED
+            or not context.cert_store_stats()["x509_ca"]):
+        raise RuntimeError("Packaged TLS trust store unavailable")
 
     app = App(offline=True)
     errors = []

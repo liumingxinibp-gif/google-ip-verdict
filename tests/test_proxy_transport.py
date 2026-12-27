@@ -2,7 +2,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 import requests
-from google_node_scanner.probe import _get, _accepts_socks5
+from google_node_scanner.probe import _get, _accepts_socks5, _NoConnectResponse
 
 
 class ProxyTransportTests(unittest.TestCase):
@@ -17,7 +17,7 @@ class ProxyTransportTests(unittest.TestCase):
 
     def test_socks_fallback_resolves_dns_at_proxy(self):
         session = Mock()
-        session.get.side_effect = [requests.exceptions.ProxyError(), "success"]
+        session.get.side_effect = [requests.ConnectionError(_NoConnectResponse()), "success"]
         with patch("google_node_scanner.probe._accepts_socks5", return_value=True):
             self.assertEqual(_get(session, "https://example.test", 1080, 3), "success")
         schemes = [c.kwargs["proxies"]["https"] for c in session.get.call_args_list]
@@ -25,7 +25,7 @@ class ProxyTransportTests(unittest.TestCase):
 
     def test_failed_proxy_does_not_use_direct(self):
         session = Mock()
-        session.get.side_effect = requests.exceptions.ProxyError
+        session.get.side_effect = requests.exceptions.ProxyError(_NoConnectResponse())
         with patch("google_node_scanner.probe._accepts_socks5", return_value=False):
             with self.assertRaises(requests.exceptions.ProxyError):
                 _get(session, "https://example.test", 1080, 2)

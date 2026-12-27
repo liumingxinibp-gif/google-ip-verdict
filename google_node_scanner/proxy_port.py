@@ -203,8 +203,9 @@ def port_open(port, timeout=0.25):
 
 
 def find_working_port(cfg=None, timeout=4.0, probe=None):
-    """自动寻找可用的本地代理端口。返回 (port, source, result)；找不到返回 (None, "", None)。"""
+    """自动寻找可用的本地代理端口。返回 (port, source, result)；失败时可返回 (None, 来源, TLS 错误)，不把失败端口当作可用。"""
     probe = probe or probe_google
+    failure = None
     tried = 0
     for p, src in candidate_ports(cfg):
         if tried >= MAX_PROBE:
@@ -218,7 +219,9 @@ def find_working_port(cfg=None, timeout=4.0, probe=None):
             continue
         if looks_like_google(res):
             return p, src, res
-    return None, "", None
+        if not failure and res and res.get("err") in ("SSLError", "SSLEOFError", "SSLCertVerificationError"):
+            failure = (None, src, res)
+    return failure or (None, "", None)
 
 
 def quick_port(cfg=None):

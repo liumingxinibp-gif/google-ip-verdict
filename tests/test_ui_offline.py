@@ -79,7 +79,7 @@ class Entrypoint(unittest.TestCase):
 
     def test_release_smoke_version(self):
         # This staged release must not silently ship the previous app version.
-        self.assertEqual(__version__, "0.5.3")
+        self.assertEqual(__version__, "0.5.4")
 
     def test_default_settings_no_implicit_switch(self):
         self.assertIs(settings.DEFAULT_SETTINGS["auto_switch"], False)
